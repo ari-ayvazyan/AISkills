@@ -5,72 +5,106 @@ description: >
   technical/architectural matter, to avoid reintroducing already-solved issues.
 ---
 
-Maintains a compact architecture_log.md recording every
-architectural decision (WHAT + WHY) when a technical topic is introduced,
-removed, or changed. ALWAYS read architecture_log.md before deciding any
-technical/architectural matter, to avoid reintroducing already-solved issues
+Keeps `architecture_log.md` (project root; check `docs/` if absent): a short list of
+architectural decisions, each with its reason and the alternatives it rejected.
+Read it before deciding; add to it after deciding.
 
-Keep a running architecture log. Read it before deciding; append to it after deciding.
-
-## When active
-
-Always. This skill governs every technical/architectural decision in the session.
+The log holds only what the code cannot tell a reader: **why** a way was chosen and
+**which ways were tried or rejected**. Everything else a future agent finds faster and
+more correctly in the code, the migrations or the project's instructions, and a copy
+here only goes out of date.
 
 ## Read before deciding
 
-BEFORE settling any architectural choice — library/framework, data store, API shape, auth, build tooling, module boundary, concurrency model, error-handling strategy, deployment target, naming convention, or any decision that constrains future code — read `architecture_log.md` (project root; check `docs/` if absent).
+Before settling any architectural choice (library, data store, API shape, auth, build
+tooling, module boundary, concurrency, error handling, deployment, naming convention,
+anything that constrains future code), read the log.
 
-Purpose: do not re-litigate or reintroduce something already decided or already rejected. If a candidate choice contradicts a logged decision, surface it -> "contradicts log entry [date/topic], reopen?" before proceeding.
+If a candidate choice contradicts an entry or reintroduces a rejected alternative, say so
+("contradicts log entry <topic>, reopen?") before going on.
 
-If the file does not exist, create it lazily the first time a decision is made.
+If the file does not exist, create it the first time a decision is logged.
 
-## Write after deciding
+## When to write
 
-When a decision is **introduced**, **removed**, or **changed**, append an entry. Trigger on real architectural moves, not trivia (variable renames, formatting, one-off bugfixes).
+Only for a decision that constrains future code or rejects an alternative someone might
+propose again: a new part or dependency, who owns which data, a boundary between parts,
+a rule that holds everywhere, a way that was tried and failed.
+
+Not for: features and what they do, UI texts and layout, renames, bug fixes, tuning
+(timeouts, limits, sizes), refactors that keep the decision.
+
+## The derivability test
+
+Before writing a line, ask: *could an agent find this in the code, the migrations, the
+config or the project's instructions (CLAUDE.md, README)?* If yes, leave it out.
+
+Never write:
+- file, function, class, table or column names, endpoints, constants, env variables
+- numbers that live in code (limits, timeouts, sizes, versions, percentages)
+- lists that grow with the code (tables with a trigger, supported formats, fields)
+- UI texts, button names, icons
+- how a feature works step by step
+- the story of a bug or of how the session went
+
+Name a part by what it is ("the finance app", "the audit log"), not by its path.
 
 ## Format
 
-Super compact. Use `->` for reasoning instead of full sentences. One entry = one decision. Newest at top.
+Newest at top. One entry = one decision. Use `->` for reasoning, not full sentences.
 
 ```
-## <topic> [INTRODUCED | REMOVED | CHANGED]
+## <decision in a few words> [INTRODUCED | CHANGED | REMOVED]
 WHAT: <the decision, one line>
-WHY: <driver -> consequence -> chosen because ...>
+WHY: <driver -> consequence -> chosen because ...>   (at most 3 lines)
+REJECTED: <alternative> (<why, a few words>); ...   (optional, one line)
+ACCEPTED: <known downside taken on purpose>          (optional, one line)
 ```
 
-Compactness is the default. **Exception:** when brevity would create ambiguity, lose nuance, or risk misreading a future reader, use as many words as needed for clarity — correctness beats terseness.
+Hard limit: **at most 5 lines per entry**, heading included. If a decision needs more, it
+is several decisions: write several entries.
 
-For CHANGED/REMOVED, name what it replaces -> link the old topic so the history reads as a chain.
+## Changing a decision
+
+Never extend or rewrite an existing entry. A follow-up change is a new entry at the top
+(`[CHANGED]`, naming what it replaces); the old entry gets one line appended:
+`-> superseded by <new topic>`. A superseded entry stays as it is otherwise, so the
+history reads as a chain and an outdated entry can never look current.
+
+Fixing a factual error in an entry is fine; adding details to it is not.
 
 ## Examples
 
 ```
-## state management [CHANGED]
+## Client state in Zustand [CHANGED]
 WHAT: Redux -> Zustand for client state.
-WHY: Redux boilerplate -> slow feature velocity; app state is small/local ->
-     Zustand enough. (Supersedes 2025-11-02 Redux entry.)
+WHY: Redux boilerplate -> slow features; app state small and local -> Zustand enough.
+REJECTED: Redux (boilerplate). Replaces "Client state in Redux".
 
-## API pagination [INTRODUCED]
-WHAT: cursor-based pagination, not offset.
-WHY: offset drifts on inserts -> dup/missing rows; cursor stable under writes.
+## Cursor pagination [INTRODUCED]
+WHAT: list APIs page by cursor, not by offset.
+WHY: offset drifts on inserts -> duplicate or missing rows; cursor stable under writes.
 
-## Background jobs [REMOVED]
-WHAT: dropped in-process setInterval workers.
-WHY: lost on restart + no retry -> moved to durable queue (see queue entry).
+## Durable job queue [INTRODUCED]
+WHAT: async jobs on a durable queue on the existing Redis.
+WHY: need retries + visibility; Redis already in the stack -> no new infra.
+REJECTED: in-process timers (lost on restart, no retry).
 
-## Job queue [INTRODUCED]
-WHAT: BullMQ on Redis for async jobs.
-WHY: need durability + retries + visibility; Redis already in stack -> no new infra.
+## Payment accounts by fixed rules [INTRODUCED]
+WHAT: the booking account of a bank payment is picked by fixed rules, never by AI.
+WHY: chart of accounts standard + VAT rate known -> rules exact and explainable.
+REJECTED: remember the last choice (kept a wrong pick for every later payment), AI.
+```
 
-## Auth tokens [INTRODUCED]
-WHAT: short-lived JWT (15m) access + rotating refresh token in httpOnly cookie.
-  Rationale spelled out because the tradeoff is subtle: a longer-lived access
-  token would reduce refresh traffic but widens the theft window, and storing
-  the access token in JS-readable storage invites XSS exfiltration — so the
-  access token stays short and out of localStorage, refresh stays httpOnly.
-WHY: balance XSS exposure vs refresh load -> chosen as above.
+Too long (do not write like this):
+
+```
+## Bank payments [INTRODUCED]
+WHAT: The page lists payments; POST /payments books via /cbi/outgoing_invoices/{id}/pay,
+  loads accounts (accounts.ts, at most 8 requests at once, "Lade Konten …") ...
 ```
 
 ## Persistence
 
-Stay active for the whole session once a project is in scope. Do not drift: every later architectural decision still gets a read-before / write-after pass.
+Stay active for the whole session once a project is in scope: every later architectural
+decision still gets a read-before / write-after pass.
